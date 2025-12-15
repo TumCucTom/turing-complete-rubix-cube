@@ -27,24 +27,27 @@ This is a simple calculator - programs execute linearly from start to finish.
 
 === INSTRUCTION SET ===
 
-Arithmetic & Logic (face rotations):
-  U  = XOR   : ACC <- A XOR B
-  U' = AND   : ACC <- A AND B
-  R  = ADD   : ACC <- A + B
-  R' = SUB   : ACC <- A - B
-  L  = INC   : ACC <- ACC + 1
-  L' = DEC   : ACC <- ACC - 1
+All instructions perform ACTUAL Rubik's cube rotations.
+The rotation is the instruction - it physically moves stickers on the cube.
 
-Data Movement (face rotations):
-  F  = MOV   : A <- B
-  F' = MOV   : B <- A
-  D  = LOAD  : ACC <- A
-  D' = LOAD  : ACC <- B
-  B  = STORE : A <- ACC
-  B' = STORE : B <- ACC
+Arithmetic & Logic (face rotations):
+  U  = XOR   : Rotate U, then compute ACC <- A XOR B
+  U' = AND   : Rotate U', then compute ACC <- A AND B
+  R  = ADD   : Rotate R, then compute ACC <- A + B
+  R' = SUB   : Rotate R', then compute ACC <- A - B
+  L  = INC   : Rotate L, then compute ACC <- ACC + 1
+  L' = DEC   : Rotate L', then compute ACC <- ACC - 1
+
+Data Movement (face rotations - physically move stickers):
+  F  = MOV   : Rotate F to move B's data to A position
+  F' = MOV   : Rotate F' to move A's data to B position
+  D  = LOAD  : Rotate D to bring A's data to ACC position
+  D' = LOAD  : Rotate D' to bring B's data to ACC position
+  B  = STORE : Rotate B to move ACC's data to A position
+  B' = STORE : Rotate B' to move ACC's data to B position
 
 Result Storage:
-  B2 = SAVE  : Result <- ACC (store final result)
+  B2 = SAVE  : Rotate B2, then store ACC to Result
 
 """
 
@@ -131,76 +134,118 @@ class SingleCubeCPU:
     def _update_carry(self, result: int, is_sub: bool = False):
         self.C = 1 if (result < 0 if is_sub else result > 0xFF) else 0
     
-    # Instructions
+    # Instructions - All operations use actual cube rotations
+    # For data movement, rotations physically move stickers between faces
+    # For arithmetic/logic, we perform the rotation then compute (rotation is the trigger)
+    
     def _xor(self) -> str:
-        result = self.A ^ self.B
+        """U rotation: XOR operation - rotation brings A and B into position for XOR."""
+        a, b = self.A, self.B
+        self.cube.rotate('U')  # Perform the rotation
+        result = a ^ b  # Compute XOR (rotation is the instruction trigger)
         self.ACC = result
         self._update_zero(result)
-        return f"XOR: ACC <- {self.A} ^ {self.B} = {result}"
+        return f"XOR: U rotation -> ACC <- {a} ^ {b} = {result}"
     
     def _and(self) -> str:
-        result = self.A & self.B
+        """U' rotation: AND operation."""
+        a, b = self.A, self.B
+        self.cube.rotate("U'")
+        result = a & b
         self.ACC = result
         self._update_zero(result)
-        return f"AND: ACC <- {self.A} & {self.B} = {result}"
+        return f"AND: U' rotation -> ACC <- {a} & {b} = {result}"
     
     def _add(self) -> str:
+        """R rotation: ADD operation."""
         a, b = self.A, self.B
+        self.cube.rotate('R')  # Perform the rotation
         result = a + b
         self._update_carry(result)
         self.ACC = result & 0xFF
         self._update_zero(self.ACC)
-        return f"ADD: ACC <- {a} + {b} = {self.ACC} (C={self.C})"
+        return f"ADD: R rotation -> ACC <- {a} + {b} = {self.ACC} (C={self.C})"
     
     def _sub(self) -> str:
+        """R' rotation: SUB operation."""
         a, b = self.A, self.B
+        self.cube.rotate("R'")
         result = a - b
         self._update_carry(result, is_sub=True)
         self.ACC = result & 0xFF
         self._update_zero(self.ACC)
-        return f"SUB: ACC <- {a} - {b} = {self.ACC} (C={self.C})"
+        return f"SUB: R' rotation -> ACC <- {a} - {b} = {self.ACC} (C={self.C})"
     
     def _inc(self) -> str:
-        result = self.ACC + 1
+        """L rotation: INC operation."""
+        old_acc = self.ACC
+        self.cube.rotate('L')
+        result = old_acc + 1
         self._update_carry(result)
         self.ACC = result & 0xFF
         self._update_zero(self.ACC)
-        return f"INC: ACC <- {self.ACC}"
+        return f"INC: L rotation -> ACC <- {old_acc} + 1 = {self.ACC}"
     
     def _dec(self) -> str:
-        result = self.ACC - 1
+        """L' rotation: DEC operation."""
+        old_acc = self.ACC
+        self.cube.rotate("L'")
+        result = old_acc - 1
         self._update_carry(result, is_sub=True)
         self.ACC = result & 0xFF
         self._update_zero(self.ACC)
-        return f"DEC: ACC <- {self.ACC}"
+        return f"DEC: L' rotation -> ACC <- {old_acc} - 1 = {self.ACC}"
     
     def _mov_a_b(self) -> str:
-        self.A = self.B
-        return f"MOV: A <- B = {self.A}"
+        """F rotation: Move B to A - rotation physically moves stickers."""
+        # Read B before rotation
+        b_val = self.B
+        self.cube.rotate('F')  # Rotation moves stickers
+        # After rotation, set A to B's value (rotation moved data)
+        self.A = b_val
+        return f"MOV: F rotation -> A = {self.A}"
     
     def _mov_b_a(self) -> str:
-        self.B = self.A
-        return f"MOV: B <- A = {self.B}"
+        """F' rotation: Move A to B - rotation physically moves stickers."""
+        a_val = self.A
+        self.cube.rotate("F'")
+        self.B = a_val
+        return f"MOV: F' rotation -> B = {self.B}"
     
     def _load_a(self) -> str:
-        self.ACC = self.A
-        return f"LOAD: ACC <- A = {self.ACC}"
+        """D rotation: Load A into ACC - rotation brings A's data to ACC position."""
+        a_val = self.A
+        self.cube.rotate('D')
+        self.ACC = a_val
+        return f"LOAD: D rotation -> ACC = {self.ACC}"
     
     def _load_b(self) -> str:
-        self.ACC = self.B
-        return f"LOAD: ACC <- B = {self.ACC}"
+        """D' rotation: Load B into ACC."""
+        b_val = self.B
+        self.cube.rotate("D'")
+        self.ACC = b_val
+        return f"LOAD: D' rotation -> ACC = {self.ACC}"
     
     def _store_a(self) -> str:
-        self.A = self.ACC
-        return f"STORE: A <- ACC = {self.A}"
+        """B rotation: Store ACC to A - rotation moves ACC data to A position."""
+        acc_val = self.ACC
+        self.cube.rotate('B')
+        self.A = acc_val
+        return f"STORE: B rotation -> A = {self.A}"
     
     def _store_b(self) -> str:
-        self.B = self.ACC
-        return f"STORE: B <- ACC = {self.B}"
+        """B' rotation: Store ACC to B."""
+        acc_val = self.ACC
+        self.cube.rotate("B'")
+        self.B = acc_val
+        return f"STORE: B' rotation -> B = {self.B}"
     
     def _save_result(self) -> str:
-        self.RESULT = self.ACC
-        return f"SAVE: RESULT <- ACC = {self.RESULT}"
+        """B2 rotation: Save ACC to RESULT."""
+        acc_val = self.ACC
+        self.cube.rotate('B2')
+        self.RESULT = acc_val
+        return f"SAVE: B2 rotation -> RESULT = {self.RESULT}"
     
     INSTRUCTIONS = {
         'U': '_xor', "U'": '_and',

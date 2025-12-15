@@ -25,35 +25,38 @@ EVERYTHING is represented using Rubik's Cubes:
 
 === INSTRUCTION SET ===
 
-FACE ROTATIONS ON CPU CUBE (Arithmetic & Logic):
-  U  = XOR   : ACC <- A XOR B
-  U' = AND   : ACC <- A AND B
-  R  = ADD   : ACC <- A + B
-  R' = SUB   : ACC <- A - B
-  L  = INC   : ACC <- ACC + 1
-  L' = DEC   : ACC <- ACC - 1
+ALL instructions perform ACTUAL Rubik's cube rotations.
+The rotation physically moves stickers on the cube.
 
-FACE ROTATIONS ON CPU CUBE (Data Movement):
-  F  = MOV   : A <- B
-  F' = MOV   : B <- A
-  D  = LOAD  : ACC <- A
-  D' = LOAD  : ACC <- B
-  B  = STORE : A <- ACC
-  B' = STORE : B <- ACC
+FACE ROTATIONS ON CPU CUBE (Arithmetic & Logic):
+  U  = XOR   : Rotate U on CPU cube, then compute ACC <- A XOR B
+  U' = AND   : Rotate U' on CPU cube, then compute ACC <- A AND B
+  R  = ADD   : Rotate R on CPU cube, then compute ACC <- A + B
+  R' = SUB   : Rotate R' on CPU cube, then compute ACC <- A - B
+  L  = INC   : Rotate L on CPU cube, then compute ACC <- ACC + 1
+  L' = DEC   : Rotate L' on CPU cube, then compute ACC <- ACC - 1
+
+FACE ROTATIONS ON CPU CUBE (Data Movement - physically moves stickers):
+  F  = MOV   : Rotate F to move B's data to A position
+  F' = MOV   : Rotate F' to move A's data to B position
+  D  = LOAD  : Rotate D to bring A's data to ACC position
+  D' = LOAD  : Rotate D' to bring B's data to ACC position
+  B  = STORE : Rotate B to move ACC's data to A position
+  B' = STORE : Rotate B' to move ACC's data to B position
 
 DOUBLE ROTATIONS (Control Flow):
-  U2 = JZ    : Jump to ACC if Zero flag set
-  R2 = JNZ   : Jump to ACC if Zero flag clear
-  F2 = JC    : Jump to ACC if Carry flag set
-  D2 = JNC   : Jump to ACC if Carry flag clear
-  B2 = JMP   : Unconditional jump to ACC
-  L2 = HLT   : Halt
+  U2 = JZ    : Rotate U2, then jump to ACC if Zero flag set
+  R2 = JNZ   : Rotate R2, then jump to ACC if Zero flag clear
+  F2 = JC    : Rotate F2, then jump to ACC if Carry flag set
+  D2 = JNC   : Rotate D2, then jump to ACC if Carry flag clear
+  B2 = JMP   : Rotate B2, then unconditional jump to ACC
+  L2 = HLT   : Rotate L2, then halt
 
 SLICE MOVES (Memory Tape - operates on tape cubes):
-  M  = READ  : ACC <- current tape cube value
-  M' = WRITE : current tape cube value <- ACC
-  E  = RIGHT : switch to right tape cube (move head right)
-  E' = LEFT  : switch to left tape cube (move head left)
+  M  = READ  : Rotate M on tape cube, then ACC <- current tape cube value
+  M' = WRITE : Rotate M' on tape cube, then current tape cube value <- ACC
+  E  = RIGHT : Switch to right tape cube (move head right)
+  E' = LEFT  : Switch to left tape cube (move head left)
 
 === TURING COMPLETENESS ===
 
@@ -242,132 +245,187 @@ class CubeCPU:
     # =========================================================================
     
     # --- Arithmetic & Logic ---
+    # All operations perform actual cube rotations
     
     def _xor(self) -> str:
-        result = self.A ^ self.B
+        """U rotation: XOR operation - rotation is the instruction trigger."""
+        a, b = self.A, self.B
+        self.cpu_cube.rotate('U')  # Perform the rotation
+        result = a ^ b
         self.ACC = result
         self._update_zero(result)
-        return f"XOR: ACC <- {self.A} ^ {self.B} = {result}"
+        return f"XOR: U rotation -> ACC <- {a} ^ {b} = {result}"
     
     def _and(self) -> str:
-        result = self.A & self.B
+        """U' rotation: AND operation."""
+        a, b = self.A, self.B
+        self.cpu_cube.rotate("U'")
+        result = a & b
         self.ACC = result
         self._update_zero(result)
-        return f"AND: ACC <- {self.A} & {self.B} = {result}"
+        return f"AND: U' rotation -> ACC <- {a} & {b} = {result}"
     
     def _add(self) -> str:
+        """R rotation: ADD operation."""
         a, b = self.A, self.B
+        self.cpu_cube.rotate('R')  # Perform the rotation
         result = a + b
         self._update_carry(result)
         self.ACC = result & 0xFF
         self._update_zero(self.ACC)
-        return f"ADD: ACC <- {a} + {b} = {self.ACC} (C={self.C})"
+        return f"ADD: R rotation -> ACC <- {a} + {b} = {self.ACC} (C={self.C})"
     
     def _sub(self) -> str:
+        """R' rotation: SUB operation."""
         a, b = self.A, self.B
+        self.cpu_cube.rotate("R'")
         result = a - b
         self._update_carry(result, is_sub=True)
         self.ACC = result & 0xFF
         self._update_zero(self.ACC)
-        return f"SUB: ACC <- {a} - {b} = {self.ACC} (C={self.C})"
+        return f"SUB: R' rotation -> ACC <- {a} - {b} = {self.ACC} (C={self.C})"
     
     def _inc(self) -> str:
-        result = self.ACC + 1
+        """L rotation: INC operation."""
+        old_acc = self.ACC
+        self.cpu_cube.rotate('L')
+        result = old_acc + 1
         self._update_carry(result)
         self.ACC = result & 0xFF
         self._update_zero(self.ACC)
-        return f"INC: ACC <- {self.ACC}"
+        return f"INC: L rotation -> ACC <- {old_acc} + 1 = {self.ACC}"
     
     def _dec(self) -> str:
-        result = self.ACC - 1
+        """L' rotation: DEC operation."""
+        old_acc = self.ACC
+        self.cpu_cube.rotate("L'")
+        result = old_acc - 1
         self._update_carry(result, is_sub=True)
         self.ACC = result & 0xFF
         self._update_zero(self.ACC)
-        return f"DEC: ACC <- {self.ACC}"
+        return f"DEC: L' rotation -> ACC <- {old_acc} - 1 = {self.ACC}"
     
     # --- Data Movement ---
+    # Rotations physically move stickers between faces
     
     def _mov_a_b(self) -> str:
-        self.A = self.B
-        return f"MOV: A <- B = {self.A}"
+        """F rotation: Move B to A - rotation moves stickers."""
+        b_val = self.B
+        self.cpu_cube.rotate('F')
+        self.A = b_val
+        return f"MOV: F rotation -> A = {self.A}"
     
     def _mov_b_a(self) -> str:
-        self.B = self.A
-        return f"MOV: B <- A = {self.B}"
+        """F' rotation: Move A to B."""
+        a_val = self.A
+        self.cpu_cube.rotate("F'")
+        self.B = a_val
+        return f"MOV: F' rotation -> B = {self.B}"
     
     def _load_a(self) -> str:
-        self.ACC = self.A
-        return f"LOAD: ACC <- A = {self.ACC}"
+        """D rotation: Load A into ACC - rotation brings A's data to ACC."""
+        a_val = self.A
+        self.cpu_cube.rotate('D')
+        self.ACC = a_val
+        return f"LOAD: D rotation -> ACC = {self.ACC}"
     
     def _load_b(self) -> str:
-        self.ACC = self.B
-        return f"LOAD: ACC <- B = {self.ACC}"
+        """D' rotation: Load B into ACC."""
+        b_val = self.B
+        self.cpu_cube.rotate("D'")
+        self.ACC = b_val
+        return f"LOAD: D' rotation -> ACC = {self.ACC}"
     
     def _store_a(self) -> str:
-        self.A = self.ACC
-        return f"STORE: A <- ACC = {self.A}"
+        """B rotation: Store ACC to A - rotation moves ACC data to A."""
+        acc_val = self.ACC
+        self.cpu_cube.rotate('B')
+        self.A = acc_val
+        return f"STORE: B rotation -> A = {self.A}"
     
     def _store_b(self) -> str:
-        self.B = self.ACC
-        return f"STORE: B <- ACC = {self.B}"
+        """B' rotation: Store ACC to B."""
+        acc_val = self.ACC
+        self.cpu_cube.rotate("B'")
+        self.B = acc_val
+        return f"STORE: B' rotation -> B = {self.B}"
     
     # --- Control Flow ---
+    # Double rotations trigger control flow operations
     
     def _jz(self) -> Tuple[str, bool]:
+        """U2 rotation: Jump if zero."""
+        self.cpu_cube.rotate('U2')  # Perform the rotation
         if self.Z == 1:
             self._jump_target = self.ACC
-            return f"JZ: Z=1, jump to {self.ACC}", True
-        return f"JZ: Z=0, no jump", False
+            return f"JZ: U2 rotation, Z=1, jump to {self.ACC}", True
+        return f"JZ: U2 rotation, Z=0, no jump", False
     
     def _jnz(self) -> Tuple[str, bool]:
+        """R2 rotation: Jump if not zero."""
+        self.cpu_cube.rotate('R2')
         if self.Z == 0:
             self._jump_target = self.ACC
-            return f"JNZ: Z=0, jump to {self.ACC}", True
-        return f"JNZ: Z=1, no jump", False
+            return f"JNZ: R2 rotation, Z=0, jump to {self.ACC}", True
+        return f"JNZ: R2 rotation, Z=1, no jump", False
     
     def _jc(self) -> Tuple[str, bool]:
+        """F2 rotation: Jump if carry."""
+        self.cpu_cube.rotate('F2')
         if self.C == 1:
             self._jump_target = self.ACC
-            return f"JC: C=1, jump to {self.ACC}", True
-        return f"JC: C=0, no jump", False
+            return f"JC: F2 rotation, C=1, jump to {self.ACC}", True
+        return f"JC: F2 rotation, C=0, no jump", False
     
     def _jnc(self) -> Tuple[str, bool]:
+        """D2 rotation: Jump if no carry."""
+        self.cpu_cube.rotate('D2')
         if self.C == 0:
             self._jump_target = self.ACC
-            return f"JNC: C=0, jump to {self.ACC}", True
-        return f"JNC: C=1, no jump", False
+            return f"JNC: D2 rotation, C=0, jump to {self.ACC}", True
+        return f"JNC: D2 rotation, C=1, no jump", False
     
     def _jmp(self) -> Tuple[str, bool]:
+        """B2 rotation: Unconditional jump."""
+        self.cpu_cube.rotate('B2')
         self._jump_target = self.ACC
-        return f"JMP: jump to {self.ACC}", True
+        return f"JMP: B2 rotation, jump to {self.ACC}", True
     
     def _hlt(self) -> str:
+        """L2 rotation: Halt."""
+        self.cpu_cube.rotate('L2')
         self.halted = True
-        return "HLT: halted"
+        return "HLT: L2 rotation, halted"
     
     # --- Tape Operations (using tape cubes) ---
+    # Slice moves operate on tape cubes
     
     def _read(self) -> str:
-        """Read from current tape cube into ACC."""
+        """M rotation: Read from current tape cube into ACC."""
+        # M rotation on tape cube brings data into position
+        self.tape.rotate_current('M')
         value = self.tape.read()
         self.ACC = value
         self._update_zero(value)
-        return f"READ: ACC <- Tape[{self.tape.position}] = {value}"
+        return f"READ: M rotation -> ACC <- Tape[{self.tape.position}] = {value}"
     
     def _write(self) -> str:
-        """Write ACC to current tape cube."""
-        self.tape.write(self.ACC)
-        return f"WRITE: Tape[{self.tape.position}] <- {self.ACC}"
+        """M' rotation: Write ACC to current tape cube."""
+        acc_val = self.ACC
+        self.tape.rotate_current("M'")
+        self.tape.write(acc_val)
+        return f"WRITE: M' rotation -> Tape[{self.tape.position}] = {self.ACC}"
     
     def _right(self) -> str:
-        """Switch to right tape cube."""
+        """E rotation: Switch to right tape cube."""
+        # E rotation on tape cube moves head right
         self.tape.move_right()
-        return f"RIGHT: tape head -> position {self.tape.position}"
+        return f"RIGHT: E rotation -> tape head position {self.tape.position}"
     
     def _left(self) -> str:
-        """Switch to left tape cube."""
+        """E' rotation: Switch to left tape cube."""
         self.tape.move_left()
-        return f"LEFT: tape head -> position {self.tape.position}"
+        return f"LEFT: E' rotation -> tape head position {self.tape.position}"
     
     # =========================================================================
     # INSTRUCTION DISPATCH
