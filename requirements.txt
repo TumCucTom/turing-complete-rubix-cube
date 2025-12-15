@@ -1,0 +1,7 @@
+# Rubik's Cube CPU Simulator
+# Core dependencies (Python 3.7+)
+
+# Optional: matplotlib for graphical visualization
+# Uncomment to enable matplotlib visualization features
+# matplotlib>=3.5.0
+
